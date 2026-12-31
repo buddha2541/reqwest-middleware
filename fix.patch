@@ -1,0 +1,59 @@
+diff --git a/reqwest-retry/CHANGELOG.md b/reqwest-retry/CHANGELOG.md
+index d390643..80e766d 100644
+--- a/reqwest-retry/CHANGELOG.md
++++ b/reqwest-retry/CHANGELOG.md
+@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
+ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
++## [Unreleased]
++
++### Fixed
++
++- Classify `InvalidData` I/O failures as transient for retry decisions.
++
+ ## [0.9.1](https://github.com/TrueLayer/reqwest-middleware/compare/reqwest-retry-v0.9.0...reqwest-retry-v0.9.1) - 2026-02-05
+ 
+ ### Fixed
+diff --git a/reqwest-retry/src/retryable_strategy.rs b/reqwest-retry/src/retryable_strategy.rs
+index 8a790c4..eaac679 100644
+--- a/reqwest-retry/src/retryable_strategy.rs
++++ b/reqwest-retry/src/retryable_strategy.rs
+@@ -188,9 +188,9 @@ pub fn default_on_request_failure(error: &Error) -> Option<Retryable> {
+ #[cfg(not(target_arch = "wasm32"))]
+ fn classify_io_error(error: &std::io::Error) -> Retryable {
+     match error.kind() {
+-        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted => {
+-            Retryable::Transient
+-        }
++        std::io::ErrorKind::ConnectionReset
++        | std::io::ErrorKind::ConnectionAborted
++        | std::io::ErrorKind::InvalidData => Retryable::Transient,
+         _ => Retryable::Fatal,
+     }
+ }
+@@ -211,3 +211,24 @@ fn get_source_error_type<T: std::error::Error + 'static>(
+     }
+     None
+ }
++
++#[cfg(all(test, not(target_arch = "wasm32")))]
++mod tests {
++    use super::classify_io_error;
++    use crate::retryable::Retryable;
++    use std::io::{Error, ErrorKind};
++
++    #[test]
++    fn invalid_data_is_transient() {
++        let error = Error::new(ErrorKind::InvalidData, "received fatal alert: BadRecordMac");
++
++        assert!(matches!(classify_io_error(&error), Retryable::Transient));
++    }
++
++    #[test]
++    fn unrelated_io_errors_remain_fatal() {
++        let error = Error::new(ErrorKind::PermissionDenied, "permission denied");
++
++        assert!(matches!(classify_io_error(&error), Retryable::Fatal));
++    }
++}
